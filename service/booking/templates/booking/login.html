@@ -1,0 +1,22 @@
+{% extends "booking/base.html" %}
+{% block title %}Вход{% endblock %}
+{% block content %}
+<div class="login-layout">
+  <section class="cover">
+    <h1>Запись на<br>консультации</h1>
+    <p>Выберите время встречи с преподавателем в расписании кафедры.</p>
+    <div class="paper-art" aria-hidden="true"><i></i><i></i><i></i></div>
+  </section>
+  <section class="login-card">
+    <h2>Вход в кабинет</h2>
+    <p class="muted">Для студентов и преподавателей</p>
+    <form method="post">{% csrf_token %}
+      {{ form.non_field_errors }}
+      <label for="{{ form.username.id_for_label }}">Логин</label>{{ form.username }}{{ form.username.errors }}
+      <label for="{{ form.password.id_for_label }}">Пароль</label>{{ form.password }}{{ form.password.errors }}
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="primary" type="submit">Войти</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

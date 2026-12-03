@@ -1,0 +1,36 @@
+{% load static %}
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Консультации{% endblock %} · Кафедра</title>
+  <link rel="stylesheet" href="{% static 'booking/app.css' %}">
+</head>
+<body>
+  <a class="skip" href="#content">К содержанию</a>
+  <header class="top">
+    <div class="wrap bar">
+      <a class="brand" href="{% url 'home' %}"><i class="book-mark" aria-hidden="true"></i>Кафедра</a>
+      {% if user.is_authenticated %}
+        <nav aria-label="Основная навигация">
+          {% if user.role == 'student' %}
+            <a href="{% url 'slots' %}" {% if request.resolver_match.url_name == 'slots' or request.resolver_match.url_name == 'book' %}aria-current="page"{% endif %}>Свободные слоты</a>
+            <a href="{% url 'student' %}" {% if request.resolver_match.url_name == 'student' %}aria-current="page"{% endif %}>Мои записи</a>
+          {% else %}
+            <a href="{% url 'teacher' %}" aria-current="page">Мои консультации</a>
+          {% endif %}
+        </nav>
+        <div class="account">
+          <div class="identity"><strong>{{ user.display_name }}</strong><small>{{ user.get_role_display }}</small></div>
+          <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="quiet" type="submit">Выйти</button></form>
+        </div>
+      {% endif %}
+    </div>
+  </header>
+  <main id="content" class="wrap">
+    {% for message in messages %}<p role="status" class="notice {{ message.tags }}">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

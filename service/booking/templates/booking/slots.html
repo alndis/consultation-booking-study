@@ -1,0 +1,18 @@
+{% extends "booking/base.html" %}
+{% block title %}Свободные слоты{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Свободные слоты</h1><p>Выберите время консультации с преподавателем.</p></div><span class="zone">Московское время</span></div>
+{% regroup slots by starts_at|date:"Y-m-d" as days %}
+{% for day in days %}
+<section class="day">
+  {% with start=day.list.0.starts_at %}{% include "booking/date.html" %}{% endwith %}
+  <ul class="rows">{% for slot in day.list %}
+    <li><time datetime="{{ slot.starts_at|date:'c' }}">{{ slot.starts_at|date:"H:i" }}</time>
+      <span class="person"><small>Преподаватель</small>{{ slot.teacher.display_name }}</span>
+      <form method="post" action="{% url 'book' slot.pk %}">{% csrf_token %}<button class="primary" type="submit" aria-label="Записаться к преподавателю {{ slot.teacher.display_name }}, {{ slot.starts_at|date:'j E в H:i' }}">Записаться</button></form>
+    </li>{% endfor %}</ul>
+</section>
+{% empty %}
+  <div class="empty"><h2>Свободных слотов пока нет</h2><p>Загляните в расписание позже.</p></div>
+{% endfor %}
+{% endblock %}

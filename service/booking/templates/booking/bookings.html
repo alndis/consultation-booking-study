@@ -1,0 +1,23 @@
+{% extends "booking/base.html" %}
+{% block title %}{% if is_teacher %}Мои консультации{% else %}Мои записи{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  {% if is_teacher %}<h1>Мои консультации</h1><p>Студенты, записанные к вам на консультацию.</p>
+  {% else %}<h1>Мои записи</h1><p>Ваши встречи с преподавателями.</p>{% endif %}
+</div><span class="zone">Московское время</span></div>
+{% regroup bookings by slot.starts_at|date:"Y-m-d" as days %}
+{% for day in days %}
+<section class="day">
+  {% with start=day.list.0.slot.starts_at %}{% include "booking/date.html" %}{% endwith %}
+  <ul class="rows">{% for item in day.list %}
+    <li><time datetime="{{ item.slot.starts_at|date:'c' }}">{{ item.slot.starts_at|date:"H:i" }}</time>
+      <span class="person">{% if is_teacher %}<small>Студент</small>{{ item.student.display_name }}{% else %}<small>Преподаватель</small>{{ item.slot.teacher.display_name }}{% endif %}</span>
+    </li>{% endfor %}</ul>
+</section>
+{% empty %}
+  <div class="empty">
+    {% if is_teacher %}<h2>Записей пока нет</h2><p>Здесь появятся студенты, когда они выберут время.</p>
+    {% else %}<h2>У вас пока нет записей</h2><a class="primary" href="{% url 'slots' %}">Выбрать время</a>{% endif %}
+  </div>
+{% endfor %}
+{% endblock %}
