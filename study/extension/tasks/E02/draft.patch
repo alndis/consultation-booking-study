@@ -1,0 +1,125 @@
+diff --git a/warehouse_events/cli.py b/warehouse_events/cli.py
+index 507b017..a4d5960 100644
+--- a/warehouse_events/cli.py
++++ b/warehouse_events/cli.py
+@@ -3,17 +3,24 @@ import csv
+ import json
+ from pathlib import Path
+ 
++from .reconcile import build_reconciled_report
+ from .report import InvalidHeader, build_report
+ 
+ 
+ def main(argv: list[str] | None = None) -> int:
+     parser = argparse.ArgumentParser(description="Summarize warehouse events from a CSV file.")
+-    parser.add_argument("csv_file", type=Path, help="path to a UTF-8 CSV file")
++    parser.add_argument("--reconcile", action="store_true", help="merge versioned CSV exports")
++    parser.add_argument("csv_files", type=Path, nargs="+", help="paths to UTF-8 CSV files")
+     args = parser.parse_args(argv)
++    if not args.reconcile and len(args.csv_files) != 1:
++        parser.error("expected one CSV file without --reconcile")
+ 
+     try:
+-        with args.csv_file.open(encoding="utf-8-sig", newline="") as stream:
+-            report = build_report(stream)
++        if args.reconcile:
++            report = build_reconciled_report(args.csv_files)
++        else:
++            with args.csv_files[0].open(encoding="utf-8-sig", newline="") as stream:
++                report = build_report(stream)
+     except (OSError, UnicodeError, csv.Error, InvalidHeader) as error:
+         parser.error(str(error))
+ 
+diff --git a/warehouse_events/reconcile.py b/warehouse_events/reconcile.py
+new file mode 100644
+index 0000000..d466e6d
+--- /dev/null
++++ b/warehouse_events/reconcile.py
+@@ -0,0 +1,87 @@
++import csv
++import re
++from collections import defaultdict
++from pathlib import Path
++
++from .events import COLUMNS, Event
++from .report import InvalidHeader, SkuSummary
++
++
++VERSIONED_COLUMNS = (*COLUMNS, "revision")
++REVISION_PATTERN = re.compile(r"[1-9][0-9]{0,8}")
++VersionRows = dict[tuple[str, str, int], Event]
++
++
++def build_reconciled_report(sources: list[Path]) -> dict[str, object]:
++    revisions: dict[str, dict[int, VersionRows]] = defaultdict(dict)
++    invalid_rows: list[dict[str, int | str]] = []
++    duplicate_count = 0
++    for path in sorted(sources, key=str):
++        duplicate_count += _read_source(path, revisions, invalid_rows)
++    invalid_rows.sort(key=lambda row: (row["source"], row["line"]))
++
++    summaries: dict[str, SkuSummary] = {}
++    conflicts: list[dict[str, int | str]] = []
++    for event_id, candidates in sorted(revisions.items()):
++        conflicting_versions = [revision for revision, events in candidates.items() if len(events) > 1]
++        if conflicting_versions:
++            conflicts.append({"event_id": event_id, "revision": max(conflicting_versions)})
++            continue
++        _, events = max(
++            candidates.items(),
++            key=lambda item: (next(iter(item[1].values())).occurred_at, item[0]),
++        )
++        event = next(iter(events.values()))
++        if event.sku not in summaries:
++            summaries[event.sku] = SkuSummary()
++        summaries[event.sku].add(event)
++
++    return {
++        "accepted_count": len(revisions) - len(conflicts),
++        "duplicate_count": duplicate_count,
++        "invalid_count": len(invalid_rows),
++        "invalid_rows": invalid_rows,
++        "conflict_count": len(conflicts),
++        "conflicts": conflicts,
++        "by_sku": [summaries[sku].as_dict(sku) for sku in sorted(summaries)],
++    }
++
++
++def _read_source(
++    path: Path,
++    revisions: dict[str, dict[int, VersionRows]],
++    invalid_rows: list[dict[str, int | str]],
++) -> int:
++    duplicate_count = 0
++    with path.open(encoding="utf-8-sig", newline="") as stream:
++        reader = csv.reader(stream, strict=True)
++        header = next(reader, [])
++        if len(header) != len(VERSIONED_COLUMNS) or set(header) != set(VERSIONED_COLUMNS):
++            columns = ", ".join(VERSIONED_COLUMNS)
++            raise InvalidHeader(f"{path}: expected CSV header with columns {columns}")
++
++        previous_line = reader.line_num
++        for values in reader:
++            line = previous_line + 1
++            previous_line = reader.line_num
++            if not values:
++                continue
++            try:
++                if len(values) != len(header):
++                    raise ValueError("wrong_field_count")
++                fields = dict(zip(header, values, strict=True))
++                event = Event.from_fields(fields)
++                revision_text = fields["revision"].strip()
++                if REVISION_PATTERN.fullmatch(revision_text) is None:
++                    raise ValueError("invalid_revision")
++            except ValueError as error:
++                invalid_rows.append({"source": str(path), "line": line, "reason": str(error)})
++                continue
++
++            candidates = revisions[event.event_id].setdefault(int(revision_text), {})
++            fingerprint = (fields["occurred_at"].strip(), event.sku, event.quantity)
++            if fingerprint in candidates:
++                duplicate_count += 1
++            candidates[fingerprint] = event
++
++    return duplicate_count

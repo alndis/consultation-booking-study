@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+
+/study/**/acceptance-private/
+/study/runs/
+/study/extension/pilot-evidence/

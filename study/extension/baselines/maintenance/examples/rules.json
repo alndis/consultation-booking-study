@@ -1,0 +1,24 @@
+{
+  "global": {
+    "email": true,
+    "push": true,
+    "digest": "weekly"
+  },
+  "teams": {
+    "support": {
+      "email": false,
+      "push": false
+    },
+    "operations": {
+      "digest": "daily"
+    }
+  },
+  "users": {
+    "marina": {
+      "email": true
+    },
+    "sergei": {
+      "digest": "off"
+    }
+  }
+}

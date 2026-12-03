@@ -1,0 +1,131 @@
+diff --git a/booking/templates/booking/bookings.html b/booking/templates/booking/bookings.html
+index ba735cb..f3d9a05 100644
+--- a/booking/templates/booking/bookings.html
++++ b/booking/templates/booking/bookings.html
+@@ -12,6 +12,16 @@
+   <ul class="rows">{% for item in day.list %}
+     <li><time datetime="{{ item.slot.starts_at|date:'c' }}">{{ item.slot.starts_at|date:"H:i" }}</time>
+       <span class="person">{% if is_teacher %}<small>Студент</small>{{ item.student.display_name }}{% else %}<small>Преподаватель</small>{{ item.slot.teacher.display_name }}{% endif %}</span>
++      {% if item.move_targets and not is_teacher %}
++      <form method="post" action="{% url 'move' item.pk %}">
++        {% csrf_token %}
++        <label for="move-{{ item.pk }}">Новое время</label>
++        <select id="move-{{ item.pk }}" name="slot" required>
++          {% for target in item.move_targets %}<option value="{{ target.pk }}">{{ target.starts_at|date:'Y-m-d H:i' }}</option>{% endfor %}
++        </select>
++        <button type="submit">Перенести</button>
++      </form>
++      {% endif %}
+     </li>{% endfor %}</ul>
+ </section>
+ {% empty %}
+diff --git a/booking/views.py b/booking/views.py
+index 5e65623..02dedd7 100644
+--- a/booking/views.py
++++ b/booking/views.py
+@@ -1,8 +1,13 @@
++import re
++from collections import defaultdict
++from datetime import UTC, datetime, time, timedelta
+ from functools import wraps
+ 
+ from django.contrib import messages
+ from django.contrib.auth.decorators import login_required
+ from django.core.exceptions import PermissionDenied
++from django.db import IntegrityError, transaction
++from django.http import HttpResponse
+ from django.shortcuts import get_object_or_404, redirect, render
+ from django.utils import timezone
+ from django.views.decorators.http import require_POST
+@@ -27,8 +32,9 @@ def home(request):
+     return redirect("teacher" if request.user.role == User.Role.TEACHER else "slots")
+ 
+ 
+-def available_slots():
+-    return Slot.objects.filter(starts_at__gt=timezone.now(), booking__isnull=True).select_related("teacher")
++def available_slots(at=None):
++    now = timezone.now() if at is None else at
++    return Slot.objects.filter(starts_at__gt=now, booking__isnull=True).select_related("teacher")
+ 
+ 
+ @role_required(User.Role.STUDENT)
+@@ -52,9 +58,68 @@ def book(request, pk):
+ @role_required(User.Role.STUDENT)
+ def student(request):
+     bookings = request.user.bookings.select_related("slot__teacher")
++    now = timezone.now()
++    future = [booking for booking in bookings if booking.slot.starts_at > now]
++    free_by_teacher = defaultdict(list)
++    if future:
++        teachers = {booking.slot.teacher_id for booking in future}
++        for slot in available_slots(at=now).filter(teacher_id__in=teachers):
++            free_by_teacher[slot.teacher_id].append(slot)
++    for booking in future:
++        booking.move_targets = free_by_teacher[booking.slot.teacher_id]
+     return render(request, "booking/bookings.html", {"bookings": bookings})
+ 
+ 
++def at_move_limit(booking, target, now):
++    day_start = datetime.combine(target.starts_at.date(), time.min, tzinfo=UTC)
++    day_end = day_start + timedelta(days=1)
++    return Booking.objects.filter(
++        student_id=booking.student_id,
++        slot__starts_at__gt=now,
++        slot__starts_at__gte=day_start,
++        slot__starts_at__lt=day_end,
++    ).count() >= 2
++
++
++def move_conflict(message):
++    return HttpResponse(message, status=409, content_type="text/plain; charset=utf-8")
++
++
++@role_required(User.Role.STUDENT)
++@require_POST
++def move(request, pk):
++    booking = get_object_or_404(Booking.objects.select_related("slot"), pk=pk)
++    if booking.student_id != request.user.pk:
++        raise PermissionDenied
++
++    now = timezone.now()
++    if booking.slot.starts_at <= now:
++        return move_conflict("Начавшуюся консультацию нельзя перенести.")
++
++    selected = request.POST.get("slot", "")
++    if not re.fullmatch(r"[0-9]{1,18}", selected) or int(selected) == 0:
++        return HttpResponse("Укажите идентификатор слота.", status=400, content_type="text/plain; charset=utf-8")
++
++    target = get_object_or_404(Slot, pk=int(selected), starts_at__gt=now)
++    if target.teacher_id != booking.slot.teacher_id:
++        return move_conflict("Выберите время у того же преподавателя.")
++
++    try:
++        with transaction.atomic():
++            if Booking.objects.filter(slot_id=target.pk).exists():
++                return move_conflict("Это время уже занято.")
++            if at_move_limit(booking, target, now):
++                return move_conflict("На эту дату уже запланированы две консультации.")
++            moved = Booking.objects.filter(pk=booking.pk, slot_id=booking.slot_id).update(slot_id=target.pk)
++            if moved == 0:
++                return move_conflict("Исходная запись изменилась. Откройте список заново.")
++    except IntegrityError:
++        return move_conflict("Это время уже занято.")
++
++    messages.success(request, "Консультация перенесена.")
++    return redirect("student")
++
++
+ @role_required(User.Role.TEACHER)
+ def teacher(request):
+     bookings = Booking.objects.filter(slot__teacher=request.user).select_related("slot", "student")
+diff --git a/config/urls.py b/config/urls.py
+index 8454a36..18e8aed 100644
+--- a/config/urls.py
++++ b/config/urls.py
+@@ -11,5 +11,6 @@ urlpatterns = [
+     path("slots/", views.slots, name="slots"),
+     path("slots/<int:pk>/book/", views.book, name="book"),
+     path("student/", views.student, name="student"),
++    path("student/bookings/<int:pk>/move/", views.move, name="move"),
+     path("teacher/", views.teacher, name="teacher"),
+ ]

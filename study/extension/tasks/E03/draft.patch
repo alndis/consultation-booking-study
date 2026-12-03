@@ -1,0 +1,186 @@
+diff --git a/job_queue/storage.py b/job_queue/storage.py
+index 36581e0..10d95a7 100644
+--- a/job_queue/storage.py
++++ b/job_queue/storage.py
+@@ -1,6 +1,7 @@
+ import json
+ import sqlite3
+ from dataclasses import dataclass
++from uuid import uuid4
+ 
+ Result = dict[str, int | str]
+ 
+@@ -38,12 +39,29 @@ class Job:
+     result: Result | None
+ 
+ 
++@dataclass(frozen=True)
++class Lease:
++    job: Job
++    token: str
++    expires_at: int
++
++
+ class QueueStore:
+     def __init__(self, connection: sqlite3.Connection):
+         self.connection = connection
+         self.connection.row_factory = sqlite3.Row
+         self.connection.execute("PRAGMA foreign_keys = ON")
+         self.connection.executescript(SCHEMA)
++        self._add_lease_columns()
++
++    def _add_lease_columns(self) -> None:
++        with self.connection:
++            self.connection.execute("BEGIN IMMEDIATE")
++            columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(jobs)")}
++            if "lease_token" not in columns:
++                self.connection.execute("ALTER TABLE jobs ADD COLUMN lease_token TEXT")
++            if "lease_until" not in columns:
++                self.connection.execute("ALTER TABLE jobs ADD COLUMN lease_until INTEGER")
+ 
+     def enqueue(self, payload: str) -> Job:
+         with self.connection:
+@@ -73,12 +91,83 @@ class QueueStore:
+             )
+         return self.get(row["id"])
+ 
+-    def record_effect(self, job_id: int, result: Result) -> None:
++    def claim_lease(self, *, now: int, lease_seconds: int) -> Lease | None:
++        if type(lease_seconds) is not int or lease_seconds <= 0:
++            raise ValueError("Lease duration must be a positive integer")
+         with self.connection:
++            self.connection.execute("BEGIN IMMEDIATE")
++            row = self.connection.execute(
++                """
++                SELECT id FROM jobs
++                WHERE status = 'queued'
++                   OR (status = 'running' AND (lease_until IS NULL OR lease_until < ?))
++                ORDER BY id LIMIT 1
++                """,
++                (now,),
++            ).fetchone()
++            if row is None:
++                return None
++
++            job_id = row["id"]
++            token = uuid4().hex
++            expires_at = now + lease_seconds
+             self.connection.execute(
+-                "INSERT INTO job_effects (job_id, result) VALUES (?, ?)",
+-                (job_id, json.dumps(result, ensure_ascii=False, sort_keys=True)),
++                """
++                UPDATE jobs SET status = 'running', lease_token = ?, lease_until = ?
++                WHERE id = ?
++                """,
++                (token, expires_at, job_id),
++            )
++            return Lease(self.get(job_id), token, expires_at)
++
++    def record_lease_effect(self, lease: Lease, result: Result, *, now: int) -> bool:
++        with self.connection:
++            self.connection.execute("BEGIN IMMEDIATE")
++            row = self.connection.execute(
++                """
++                SELECT EXISTS(SELECT 1 FROM job_effects WHERE job_id = jobs.id) AS has_effect
++                FROM jobs
++                WHERE id = ? AND status = 'running' AND lease_token = ? AND lease_until > ?
++                """,
++                (lease.job.id, lease.token, now),
++            ).fetchone()
++            if row is None:
++                return False
++            if not row["has_effect"]:
++                self.connection.execute(
++                    "INSERT INTO job_effects (job_id, result) VALUES (?, ?)",
++                    (lease.job.id, json.dumps(result, ensure_ascii=False, sort_keys=True)),
++                )
++            return True
++
++    def finish_lease(
++        self, lease: Lease, *, now: int, error: str | None = None
++    ) -> Job | None:
++        status = "succeeded" if error is None else "failed"
++        with self.connection:
++            cursor = self.connection.execute(
++                """
++                UPDATE jobs SET status = ?, error = ?, lease_token = NULL, lease_until = NULL
++                WHERE id = ? AND status = 'running' AND lease_until > ?
++                  AND EXISTS(SELECT 1 FROM job_effects WHERE job_id = jobs.id) = ?
++                """,
++                (status, error, lease.job.id, now, error is None),
+             )
++            if cursor.rowcount != 1:
++                return None
++            return self.get(lease.job.id)
++
++    def record_effect(self, job_id: int, result: Result) -> None:
++        with self.connection:
++            cursor = self.connection.execute(
++                """
++                INSERT INTO job_effects (job_id, result)
++                SELECT id, ? FROM jobs WHERE id = ? AND status = 'running' AND lease_token IS NULL
++                """,
++                (json.dumps(result, ensure_ascii=False, sort_keys=True), job_id),
++            )
++            if cursor.rowcount != 1:
++                raise RuntimeError(f"Job {job_id} is unavailable for legacy processing")
+ 
+     def succeed(self, job_id: int) -> Job:
+         return self._finish(job_id, "succeeded", None)
+@@ -89,7 +178,10 @@ class QueueStore:
+     def _finish(self, job_id: int, status: str, error: str | None) -> Job:
+         with self.connection:
+             cursor = self.connection.execute(
+-                "UPDATE jobs SET status = ?, error = ? WHERE id = ? AND status = 'running'",
++                """
++                UPDATE jobs SET status = ?, error = ?
++                WHERE id = ? AND status = 'running' AND lease_token IS NULL
++                """,
+                 (status, error, job_id),
+             )
+             if cursor.rowcount != 1:
+diff --git a/job_queue/worker.py b/job_queue/worker.py
+index 785a79c..755b89f 100644
+--- a/job_queue/worker.py
++++ b/job_queue/worker.py
+@@ -1,20 +1,33 @@
+ from collections.abc import Callable
++from time import time
+ 
+ from .handler import summarize_text
+ from .storage import Job, QueueStore, Result
+ 
+ 
++def current_time() -> int:
++    return int(time())
++
++
+ def run_once(
+-    store: QueueStore, handler: Callable[[str], Result] = summarize_text
++    store: QueueStore,
++    handler: Callable[[str], Result] = summarize_text,
++    *,
++    clock: Callable[[], int] = current_time,
++    lease_seconds: int = 30,
+ ) -> Job | None:
+-    job = store.claim()
+-    if job is None:
++    lease = store.claim_lease(now=clock(), lease_seconds=lease_seconds)
++    if lease is None:
+         return None
+ 
+     try:
+-        result = handler(job.payload)
++        result = handler(lease.job.payload)
+     except Exception as error:
+-        return store.fail(job.id, f"{type(error).__name__}: {error}")
++        return store.finish_lease(
++            lease, now=clock(), error=f"{type(error).__name__}: {error}"
++        )
++
++    if not store.record_lease_effect(lease, result, now=clock()):
++        return None
+ 
+-    store.record_effect(job.id, result)
+-    return store.succeed(job.id)
++    return store.finish_lease(lease, now=clock())

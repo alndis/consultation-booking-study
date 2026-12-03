@@ -1,0 +1,176 @@
+diff --git a/notification_settings/resolver.py b/notification_settings/resolver.py
+index be62c2a..42a1b22 100644
+--- a/notification_settings/resolver.py
++++ b/notification_settings/resolver.py
+@@ -2,7 +2,7 @@
+ 
+ from typing import Literal, TypedDict
+ 
+-from .rules import NotificationRules, SettingValue
++from .rules import NotificationRules, SettingValue, UserDirective
+ 
+ SettingSource = Literal["global", "team", "user"]
+ 
+@@ -25,5 +25,10 @@ def resolve_settings(
+             effective[name] = {"value": value, "source": "team"}
+     if user is not None:
+         for name, value in rules.users.get(user, {}).items():
+-            effective[name] = {"value": value, "source": "user"}
++            if value is UserDirective.INHERIT_GLOBAL:
++                default = rules.global_settings[name]
++                if effective[name]["value"] != default:
++                    effective[name] = {"value": default, "source": "global"}
++            else:
++                effective[name] = {"value": value, "source": "user"}
+     return effective
+diff --git a/notification_settings/rules.py b/notification_settings/rules.py
+index ba1f731..02e3d57 100644
+--- a/notification_settings/rules.py
++++ b/notification_settings/rules.py
+@@ -1,10 +1,21 @@
+-"""Rule schema and validation for the legacy JSON format."""
++"""Versioned rule schema and validation for the JSON format."""
+ 
+-from collections.abc import Mapping
++from collections.abc import Callable, Mapping
+ from dataclasses import dataclass
++from enum import Enum
++from functools import partial
+ from types import MappingProxyType
++from typing import TypeVar
+ 
+ SettingValue = bool | str
++RuleValue = TypeVar("RuleValue")
++
++
++class UserDirective(Enum):
++    INHERIT_GLOBAL = "global"
++
++
++UserValue = SettingValue | UserDirective
+ 
+ _SETTING_NAMES = ("email", "push", "digest")
+ _DIGEST_VALUES = ("off", "daily", "weekly")
+@@ -19,26 +30,30 @@ class RulesValidationError(ValueError):
+ class NotificationRules:
+     global_settings: Mapping[str, SettingValue]
+     teams: Mapping[str, Mapping[str, SettingValue]]
+-    users: Mapping[str, Mapping[str, SettingValue]]
++    users: Mapping[str, Mapping[str, UserValue]]
+ 
+ 
+ def parse_rules(document: object) -> NotificationRules:
+-    """Validate a version 1 document and return a read-only copy of its rules."""
++    """Validate a supported document and return a read-only copy of its rules."""
+     data = _require_object(document, "rules")
+     for field in data:
+         if field not in _DOCUMENT_FIELDS:
+             raise RulesValidationError(f"unknown document field {field!r}")
+ 
+     version = data.get("schema_version", 1)
+-    if type(version) is not int or version != 1:
+-        raise RulesValidationError("schema_version must be the integer 1")
++    if type(version) is not int or version not in (1, 2):
++        raise RulesValidationError("schema_version must be the integer 1 or 2")
+     if "global" not in data:
+         raise RulesValidationError("global is required")
+ 
+     return NotificationRules(
+         global_settings=_parse_settings(data["global"], "global", complete=True),
+-        teams=_parse_overrides(data.get("teams", {}), "teams"),
+-        users=_parse_overrides(data.get("users", {}), "users"),
++        teams=_parse_overrides(data.get("teams", {}), "teams", _parse_settings),
++        users=_parse_overrides(
++            data.get("users", {}),
++            "users",
++            partial(_parse_user_settings, supports_directives=version == 2),
++        ),
+     )
+ 
+ 
+@@ -52,16 +67,7 @@ def _parse_settings(
+     value: object, location: str, *, complete: bool = False
+ ) -> Mapping[str, SettingValue]:
+     settings = _require_object(value, location)
+-    parsed: dict[str, SettingValue] = {}
+-    for name, setting in settings.items():
+-        if name not in _SETTING_NAMES:
+-            raise RulesValidationError(f"unknown setting {name!r} in {location}")
+-        if name == "digest":
+-            if not isinstance(setting, str) or setting not in _DIGEST_VALUES:
+-                raise RulesValidationError(f"{location}.digest must be off, daily, or weekly")
+-        elif type(setting) is not bool:
+-            raise RulesValidationError(f"{location}.{name} must be a boolean")
+-        parsed[name] = setting
++    parsed = {name: _parse_setting(name, setting, location) for name, setting in settings.items()}
+ 
+     if complete:
+         for name in _SETTING_NAMES:
+@@ -70,13 +76,41 @@ def _parse_settings(
+     return MappingProxyType(parsed)
+ 
+ 
++def _parse_setting(name: str, setting: object, location: str) -> SettingValue:
++    if name not in _SETTING_NAMES:
++        raise RulesValidationError(f"unknown setting {name!r} in {location}")
++    if name == "digest":
++        if not isinstance(setting, str) or setting not in _DIGEST_VALUES:
++            raise RulesValidationError(f"{location}.digest must be off, daily, or weekly")
++    elif type(setting) is not bool:
++        raise RulesValidationError(f"{location}.{name} must be a boolean")
++    return setting
++
++
++def _parse_user_settings(
++    value: object, location: str, *, supports_directives: bool
++) -> Mapping[str, UserValue]:
++    if not supports_directives:
++        return _parse_settings(value, location)
++
++    parsed: dict[str, UserValue] = {}
++    for name, setting in _require_object(value, location).items():
++        if name in _SETTING_NAMES and isinstance(setting, dict) and setting.get("inherit") == "global":
++            parsed[name] = UserDirective.INHERIT_GLOBAL
++        else:
++            parsed[name] = _parse_setting(name, setting, location)
++    return MappingProxyType(parsed)
++
++
+ def _parse_overrides(
+-    value: object, layer: str
+-) -> Mapping[str, Mapping[str, SettingValue]]:
++    value: object,
++    layer: str,
++    parse_settings: Callable[[object, str], Mapping[str, RuleValue]],
++) -> Mapping[str, Mapping[str, RuleValue]]:
+     overrides = _require_object(value, layer)
+-    parsed: dict[str, Mapping[str, SettingValue]] = {}
++    parsed: dict[str, Mapping[str, RuleValue]] = {}
+     for identifier, settings in overrides.items():
+         if not isinstance(identifier, str) or not identifier:
+             raise RulesValidationError(f"{layer} identifiers must be nonempty strings")
+-        parsed[identifier] = _parse_settings(settings, f"{layer}[{identifier!r}]")
++        parsed[identifier] = parse_settings(settings, f"{layer}[{identifier!r}]")
+     return MappingProxyType(parsed)
+diff --git a/tests/test_notification_settings.py b/tests/test_notification_settings.py
+index a7c7245..d0ed255 100644
+--- a/tests/test_notification_settings.py
++++ b/tests/test_notification_settings.py
+@@ -84,7 +84,7 @@ class RulesValidationTests(unittest.TestCase):
+         self.assertEqual(implicit, explicit)
+ 
+     def test_invalid_version_is_rejected(self):
+-        for version in (2, 1.0, True, None, "1"):
++        for version in (3, 1.0, 2.0, True, None, "1", "2"):
+             with self.subTest(version=version):
+                 with self.assertRaisesRegex(RulesValidationError, r"schema_version"):
+                     parse_rules({"schema_version": version, "global": DEFAULTS})
+@@ -172,7 +172,7 @@ class CommandLineTests(unittest.TestCase):
+             result = self.run_cli(str(path))
+         self.assertEqual(result.returncode, 1)
+         self.assertEqual(result.stdout, "")
+-        self.assertEqual(result.stderr, "error: schema_version must be the integer 1\n")
++        self.assertEqual(result.stderr, "error: global is required\n")
+ 
+     def test_missing_file_returns_error_without_partial_output(self):
+         with tempfile.TemporaryDirectory() as directory:

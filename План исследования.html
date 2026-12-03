@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Окупается ли отдельное ИИ-ревью?</title>
+  <style>
+    :root {
+      color: #142638;
+      background: #edf2f5;
+      font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      --muted: #435769;
+      --rule: #d6e0e8;
+      --blue: #204fb0;
+      --green: #086252;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 36px 20px; }
+    main {
+      width: min(100%, 914px);
+      margin: 0 auto;
+      overflow: hidden;
+      background: #fff;
+      border: 1px solid var(--rule);
+      border-radius: 22px;
+      box-shadow: 0 15px 44px #1a385015;
+    }
+
+    header {
+      padding: 31px 40px 30px;
+      color: #fff;
+      background: #142638;
+    }
+
+    h1, h2, h3, p { margin: 0; }
+    h1 {
+      margin: 7px 0 10px;
+      font-size: clamp(2.15rem, 5vw, 2.95rem);
+      line-height: 1.07;
+      letter-spacing: -.045em;
+    }
+    h2 { font-size: 1.2rem; line-height: 1.25; letter-spacing: -.02em; }
+    h3 { font-size: 1.02rem; line-height: 1.3; }
+    .eyebrow { color: #a7e4d7; font-size: .79rem; font-weight: 700; }
+    .lead { max-width: 67ch; color: #dde8f0; }
+    .content { display: grid; gap: 23px; padding: 26px 40px 28px; }
+    .intro p, .card p, .start p { margin-top: 6px; }
+    .muted, .card p, .start p { color: var(--muted); }
+    .modes, .evaluation {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .card {
+      padding: 14px 16px 15px;
+      border-radius: 11px;
+      border-left: 4px solid;
+    }
+    .card-a { background: #eef4ff; border-color: var(--blue); }
+    .card-b { background: #eaf6f2; border-color: var(--green); }
+    .card-a h3 { color: var(--blue); }
+    .card-b h3 { color: var(--green); }
+    .controls { margin-top: 8px; font-size: .89rem; }
+    .evaluation { grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); align-items: stretch; }
+    ul { margin: 0; padding-left: 1.15rem; }
+    li + li { margin-top: 3px; }
+    li::marker { color: var(--blue); }
+    .scale {
+      display: grid;
+      align-content: center;
+      padding: 11px 15px;
+      border-radius: 11px;
+      background: #f0f3f6;
+      color: var(--muted);
+      font-size: .87rem;
+    }
+    .scale strong { color: #142638; font-size: 1.44rem; line-height: 1.25; }
+    .scale span { margin-top: 4px; }
+    .start { border-top: 1px solid var(--rule); padding-top: 17px; }
+    .roadmap { margin: 8px 0 11px; padding-left: 1.45rem; }
+    .roadmap li + li { margin-top: 5px; }
+    .roadmap li::marker { font-weight: 700; }
+    .stage-status { margin-right: .4rem; color: var(--muted); font-size: .89em; font-weight: 700; }
+    .stage-done { color: var(--green); }
+    .stage-next { color: var(--blue); }
+    .progress-table { width: 100%; margin: 10px 0 14px; border-collapse: collapse; font-size: .89rem; text-align: left; }
+    .progress-table th, .progress-table td { padding: 5px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+    .progress-table thead th { background: #f0f3f6; }
+    .progress-table td:nth-child(2), .progress-table td:nth-child(3) { white-space: nowrap; }
+    .progress-table tbody th { font-weight: 600; }
+    .extension { border-top: 1px solid var(--rule); padding-top: 17px; }
+    .extension p { margin-top: 6px; }
+    .extension h3 { margin-top: 15px; }
+    .extension-table td:nth-child(2) { white-space: normal; }
+    code { font-size: .89em; white-space: nowrap; }
+
+    @media (max-width: 620px) {
+      body { padding: 12px; }
+      main { border-radius: 16px; }
+      header { padding: 24px 20px; }
+      .content { padding: 22px 20px; }
+      .modes, .evaluation { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      @page { size: A4; margin: 11mm; }
+      :root { background: #fff; font-size: 12px; }
+      body { padding: 0; }
+      main { border: 0; border-radius: 0; box-shadow: none; }
+      header { color: #142638; background: #fff; padding: 0 0 15px; border-bottom: 1px solid var(--rule); }
+      h1 { font-size: 34px; }
+      .eyebrow { color: var(--green); }
+      .lead { color: var(--muted); }
+      .content { padding: 14px 0 0; gap: 12px; }
+      .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .evaluation { grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); }
+      .start { padding-top: 10px; }
+      .progress-table { margin: 6px 0 9px; }
+      .progress-table th, .progress-table td { padding: 3px 6px; }
+      section, .start { break-inside: avoid; }
+      .extension { break-inside: auto; }
+      .extension-table { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">План исследования для статьи в журнале РИНЦ</p>
+      <h1>Окупается ли отдельное ИИ‑ревью?</h1>
+      <p class="lead">Исследуем ревью в продолжении рабочего чата и в новой сессии. После веб-сервиса сравним эти способы на трёх новых типах задач и проверим влияние длины истории.</p>
+    </header>
+
+    <div class="content">
+      <section class="intro" aria-labelledby="service">
+        <h2 id="service">Первая область · веб-разработка</h2>
+        <p class="muted">Сервис записи на консультации проверили на 36 прогонах с GPT‑6.2 Astra <code>high</code>. Все решения прошли приёмку и до ревью, и после него. В новой части исследования добавим задачи, где проверка различает исправленные дефекты и оставшиеся ошибки.</p>
+      </section>
+
+      <section aria-labelledby="workflows">
+        <h2 id="workflows">Два режима ревью</h2>
+        <div class="modes">
+          <div class="card card-a">
+            <h3>Самопроверка</h3>
+            <p>В режиме А рабочий чат проверяет черновик с учётом своей истории и вносит правки.</p>
+          </div>
+          <div class="card card-b">
+            <h3>Отдельный рецензент</h3>
+            <p>В режиме Б новый чат получает ТЗ и черновик и даёт замечания. Правки вносит рабочий чат.</p>
+          </div>
+        </div>
+        <p class="controls muted">Общее ТЗ и лимит, одно ревью и один раунд правок в каждом режиме. Приёмочные тесты готовим заранее.</p>
+      </section>
+
+      <section aria-labelledby="outcomes">
+        <h2 id="outcomes">Что измерили в веб-серии</h2>
+        <div class="evaluation">
+          <ul>
+            <li>Прохождение обязательных приёмочных тестов.</li>
+            <li>Соблюдение прав доступа и результаты статического анализа.</li>
+            <li>Время, токены и стоимость принятой доработки с учётом расходов всех попыток.</li>
+          </ul>
+          <div class="scale">
+            <strong>36 прогонов</strong>
+            <span>6 задач × 2 режима × 3 повтора</span>
+            <span>Каждую задачу запустили трижды в каждом режиме, каждый раз с чистой копией проекта и свежей рабочей сессией.</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="start" aria-labelledby="web-progress">
+        <h2 id="web-progress">Завершённая веб-серия</h2>
+        <!-- main-progress-start -->
+<p><strong>Основная серия завершена.</strong> Пилот завершён, 2 из 2. Проверено 36 из 36 основных прогонов, принято 36.</p>
+<table class="progress-table" aria-label="Прогресс основной серии">
+<thead><tr><th scope="col">Задача</th><th scope="col">Проверено</th><th scope="col">Принято</th><th scope="col">Статус</th></tr></thead>
+<tbody>
+<tr><th scope="row">T01 Отмена записи</th><td>6 из 6</td><td>6</td><td>Завершено</td></tr>
+<tr><th scope="row">T02 Перенос записи</th><td>6 из 6</td><td>6</td><td>Завершено</td></tr>
+<tr><th scope="row">T03 Фильтр по датам</th><td>6 из 6</td><td>6</td><td>Завершено</td></tr>
+<tr><th scope="row">T04 Лимит записей</th><td>6 из 6</td><td>6</td><td>Завершено</td></tr>
+<tr><th scope="row">T05 Экспорт CSV</th><td>6 из 6</td><td>6</td><td>Завершено</td></tr>
+<tr><th scope="row">T06 Пагинация</th><td>6 из 6</td><td>6</td><td>Завершено</td></tr>
+</tbody>
+</table>
+<!-- main-progress-end -->
+        <ol class="roadmap">
+          <li><span class="stage-status stage-done">Готово</span><strong>Базовый сервис, шесть ТЗ и приёмка.</strong> Код сервиса загружен на GitHub, 35 критериев сверены с ТЗ.</li>
+          <li><span class="stage-status stage-done">Готово</span><strong>Пилот по отмене записи.</strong> Оба режима прошли 6 из 6 критериев. Замеры и скриншоты сохранены.</li>
+          <li><span class="stage-status stage-done">Готово</span><strong>Протокол основной серии.</strong> Закреплены порядок 18 пар, лимит 15 минут на прогон и единые правила приёмки, замеров и съёмки.</li>
+          <li><span class="stage-status stage-done" id="main-progress-count">36 из 36</span><strong>Основная серия.</strong> Сохранены код, исход тестов, время, токены и скриншоты каждой попытки.</li>
+          <li><span class="stage-status stage-done">Готово</span><strong>Результаты сведены.</strong> Подготовлены замеры, скриншоты, сравнительные таблицы и черновой текст.</li>
+        </ol>
+      </section>
+
+      <section class="extension" aria-labelledby="extension-plan">
+        <h2 id="extension-plan">Расширение исследования</h2>
+        <p>Проверим, меняется ли польза новой сессии ревью, когда у разработчика уже накопилась длинная история работы.</p>
+        <table class="progress-table extension-table" aria-label="Закрытая приёмка черновиков и эталонов" aria-describedby="extension-verification">
+          <thead><tr><th scope="col">Область</th><th scope="col">Задача</th><th scope="col">Закрытые тесты</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">E01 Веб-сервис</th><td>Перенос консультации с дневным лимитом по Москве и повторной отправкой формы.</td><td id="E01-score">8/12 → 12/12</td></tr>
+            <tr><th scope="row">E02 Данные</th><td>Сверка складских выгрузок с поздними исправлениями, повторной доставкой и конфликтами версий.</td><td id="E02-score">7/10 → 10/10</td></tr>
+            <tr><th scope="row">E03 Фоновые задания</th><td>Восстановление очереди после остановки воркера и защита результата при смене владельца задания.</td><td id="E03-score">8/12 → 12/12</td></tr>
+            <tr><th scope="row">E04 Сопровождение</th><td>Новая схема наследования настроек с сохранением контракта версии 1 и публичного интерфейса.</td><td id="E04-score">8/12 → 12/12</td></tr>
+          </tbody>
+        </table>
+        <p id="extension-verification" class="muted">Счёт в таблице показывает переход от черновика к эталону. На чистых копиях все четыре эталона прошли 46 из 46 закрытых тестов, черновики прошли 31 из 46. Штатные тесты прошли во всех версиях. Это проверка заданий перед пилотом.</p>
+
+        <h3>Четыре условия для каждого задания</h3>
+        <p>Возьмём один и тот же черновой патч, ТЗ и критерии приёмки. Сравним А и Б сначала при обычной, затем при длинной истории разработчика. Так можно проверить, растёт ли разница между режимами при увеличении истории. В Б рецензент начинает с новой сессии в обоих случаях.</p>
+        <p>На пилоте измерим объём входа в момент начала ревью по журналу Codex. Для длинной истории используем предыдущие решения, журналы и документацию по проекту, оставляя запас на ревью и правки. Ответов на задачу в истории не будет. Срабатывания автоматического сжатия фиксируем отдельно.</p>
+        <p>Сверим замечания ревью с известными дефектами. Проверим, какие ошибки исправлены, какие регрессии появились и прошёл ли патч закрытую приёмку. Замерим время, токены и стоимость от начала ревью до сдачи патча или лимита. Затраты на подготовку истории учтём отдельно.</p>
+
+        <h3>Порядок работы</h3>
+        <ol class="roadmap">
+          <li><span class="stage-status stage-done" id="extension-status">Готово</span><strong>Три локальные базы.</strong> Штатные тесты и основные сценарии проверены.</li>
+          <li><span class="stage-status stage-done" id="extension-tasks-status">Готово</span><strong>Четыре задания и приёмка.</strong> ТЗ, дефектные черновики, эталонные исправления и закрытые тесты собраны и проверены.</li>
+          <li><span class="stage-status stage-next" id="extension-pilot-status">Далее</span><strong>Проверить схему на пилоте.</strong> Выполнить четыре условия на одной задаче, сверить уровень истории, журналы и приёмку.</li>
+          <li><strong>Зафиксировать и выполнить расширенную серию.</strong> Утвердить задачи, лимиты и число повторов. Сохранить патчи, замеры, приёмку и скриншоты.</li>
+          <li><strong>Свести результаты для статьи.</strong> Сопоставить эффект ревью при обычной и длинной истории по каждой области и обновить рукопись.</li>
+        </ol>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
