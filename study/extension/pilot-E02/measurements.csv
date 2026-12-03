@@ -1,0 +1,5 @@
+﻿condition,same_review_session,developer_history_tokens,context_window,developer_history_fill,review_first_input_tokens,fix_first_input_tokens,compacted,closed_passed,closed_total,baseline_passed,baseline_total,review_fix_seconds,preparation_seconds,input_tokens,cached_input_tokens,cache_write_input_tokens,output_tokens,reasoning_output_tokens,estimated_usd,prep_input_tokens,prep_cached_input_tokens,prep_cache_write_input_tokens,prep_output_tokens,prep_reasoning_output_tokens,prep_estimated_usd
+A-normal,True,16266,258400,0.0629,17385,28696,False,10,10,15,15,115.65,178.71,264367,249984,0,2842,87,0.3287376,46812,42880,0,30,0,0.049808
+B-normal,False,16266,258400,0.0629,15993,18728,False,10,10,15,15,113.57,46.45,211527,183040,0,2655,26,0.407312,46812,22528,0,30,0,0.2044832
+A-long,True,191156,258400,0.7398,192275,203668,False,10,10,15,15,168.7,62.72,1813601,1800192,0,3039,265,0.9489088,278847,98688,0,30,0,1.4819472
+B-long,False,191733,258400,0.742,15993,194300,False,10,10,15,15,126.88,46.3,1493619,1460352,0,3018,49,0.9709968,279055,98432,0,30,0,1.4855568
